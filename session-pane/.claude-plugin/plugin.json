@@ -1,0 +1,15 @@
+{
+  "name": "session-pane",
+  "version": "0.1.0",
+  "description": "A side pane with the machine the session runs on, its background tasks and a log of tool calls",
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "Language of the pane: en (English) or es (Spanish)",
+      "options": ["en", "es"],
+      "default": "en"
+    }
+  },
+  "types": "./types/index.d.ts"
+}
