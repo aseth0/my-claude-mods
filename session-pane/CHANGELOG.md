@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
+### Added
+
+- A **■ Stop** button on each running background task's card. It stops the
+  task through the `TaskStop` tool and shows a toast if it could not.
+
 ## [0.1.0] - 2026-11-29
 
 First published version.

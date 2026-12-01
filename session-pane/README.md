@@ -10,7 +10,8 @@ sections, each drawn as cards:
   workflows and subagents, each with its status, elapsed time and what it is
   doing. The card's border shows the status: amber running, green done, red
   failed, grey stopped. Press a card for its id, times, full command and the
-  summary its end notification brought.
+  summary its end notification brought. A running task's card has a
+  **■ Stop** button that stops it, the same as the `TaskStop` tool.
 - **Tool calls.** A log of every tool call with its time, duration, status and
   a one-line summary (the command, file, pattern or URL). Press a call to see
   its full input and an excerpt of its result. **● listening** pauses and

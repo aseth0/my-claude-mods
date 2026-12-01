@@ -126,6 +126,35 @@ async function agentTasks($: EngineInterface): Promise<BgTask[]> {
   }
 }
 
+/** Stops a background task through TaskStop, as the person asked with a press. */
+async function stopTask(
+  $: EngineInterface,
+  task: BgTask,
+  consent: string,
+  failed: (why: string) => string,
+): Promise<void> {
+  let why = ''
+  try {
+    const ran = await $.tool.call({ tool: 'TaskStop', task_id: task.id, consent })
+    if (ran.deny) why = ran.deny
+    else if (ran.isError) why = oneLine(toText(ran.result), 200)
+  } catch (err) {
+    why = err instanceof Error ? err.message : String(err)
+  }
+  if (why) {
+    $.ui.toast(failed(why))
+    return
+  }
+  await update($, tasks, list =>
+    list.map(one =>
+      one.id === task.id && one.status === 'running'
+        ? { ...one, status: 'killed' as const, endedAt: Date.now() }
+        : one,
+    ),
+  ).catch(() => undefined)
+  $.ui.invalidate('ui.render')
+}
+
 /** Redraws while a task runs, so its elapsed time moves. */
 async function refreshIfBusy($: EngineInterface): Promise<void> {
   if (await isSwitchedOff($)) return
@@ -305,6 +334,19 @@ export const register: Register = (on, options) => {
                       {t.kind[task.kind]}
                       {task.detail ? ` · ${oneLine(task.detail, 100)}` : ''}
                     </Text>
+                    {task.status === 'running' ? (
+                      <Box flexDirection="row">
+                        <Button
+                          key={`stop-${key}`}
+                          variant="secondary"
+                          onPress={() =>
+                            stopTask($, task, t.stopConsent(task.title), t.stopFailed)
+                          }
+                        >
+                          {t.stop}
+                        </Button>
+                      </Box>
+                    ) : null}
                     {task.note && task.status === 'running' ? (
                       <Text italic dimColor>
                         {oneLine(task.note, 140)}

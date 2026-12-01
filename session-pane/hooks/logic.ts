@@ -33,6 +33,9 @@ export const STRINGS = {
     inProgress: 'IN PROGRESS…',
     result: 'RESULT',
     noArgs: '(no arguments)',
+    stop: '■ Stop',
+    stopConsent: (title: string) => `The user pressed "Stop" on the background task "${title}" in the session pane`,
+    stopFailed: (why: string) => `Could not stop the task: ${why}`,
   },
   es: {
     title: 'Sesión',
@@ -63,6 +66,9 @@ export const STRINGS = {
     inProgress: 'EN CURSO…',
     result: 'RESULTADO',
     noArgs: '(sin argumentos)',
+    stop: '■ Parar',
+    stopConsent: (title: string) => `The user pressed "Stop" on the background task "${title}" in the session pane`,
+    stopFailed: (why: string) => `No se pudo parar la tarea: ${why}`,
   },
 } as const
 
