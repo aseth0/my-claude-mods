@@ -65,3 +65,32 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 }
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: subagents get their own section with their calls`, async ($, on) => {
+    mock.clock(on)
+    on('agent.list', () => ({
+      value: [
+        {
+          id: 'a1',
+          type: 'Explore',
+          name: 'a1',
+          description: 'Summarize the mod',
+          status: 'running',
+          model: 'haiku',
+          startTime: 1,
+        },
+      ],
+    }) as never)
+    on('tool.call', () => ({ result: { stdout: 'ok' }, text: 'ok' }) as never)
+    await $.tool.call({ tool: 'Bash', command: 'wc -l hooks/*', agentId: 'a1' } as never)
+    await $.tool.call({ tool: 'Bash', command: 'ls main' } as never)
+    const ui = await $.ui.mount({ ...pane(surface), plugin: 'session-pane' } as never)
+    expect(await ui.find({ type: 'Text', text: /Subagents/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Summarize the mod/ })).toBeDefined()
+    await ui.press({ key: 'row-bg-a1' })
+    expect(await ui.find({ type: 'Text', text: /TOOL CALLS · 1/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /wc -l hooks/ })).toBeDefined()
+    await ui.unmount()
+  })
+}

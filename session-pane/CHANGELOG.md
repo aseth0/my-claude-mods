@@ -6,6 +6,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+### Added
+
+- A **Subagents** section of its own, collapsible like the others. Pressing a
+  subagent's card shows the last tool calls it made.
+
+### Changed
+
+- Subagents no longer appear under **Background**, and **Tool calls** lists
+  only the main conversation's calls.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

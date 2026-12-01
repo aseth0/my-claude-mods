@@ -10,6 +10,8 @@ export type Call = {
   status: CallStatus
   ms?: number
   output?: string
+  /** The subagent the call ran in; absent on the main loop. */
+  agentId?: string
 }
 
 export type BgKind = 'shell' | 'monitor' | 'workflow' | 'agent'
@@ -35,6 +37,7 @@ declare module 'claude-code' {
       expandedId: Shaped<string>
       tasks: Shaped<BgTask[]>
       isTasksOpen: Shaped<boolean>
+      isAgentsOpen: Shaped<boolean>
     }
   }
 }

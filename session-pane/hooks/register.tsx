@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentInfo, EngineInterface, Register } from 'claude-code'
+import type { AgentInfo, EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { BgKind, BgStatus, BgTask, Call, CallStatus, HostInfo } from '../types'
 import {
@@ -56,6 +56,9 @@ const tasks = atom({ plugin: 'session-pane', key: 'tasks' } as const, [] as BgTa
 })
 const isTasksOpen = atom({ plugin: 'session-pane', key: 'isTasksOpen' } as const, true, {
   shape: 'tasks-open-1',
+})
+const isAgentsOpen = atom({ plugin: 'session-pane', key: 'isAgentsOpen' } as const, true, {
+  shape: 'agents-open-1',
 })
 
 const MARK: Record<CallStatus, string> = { running: '…', ok: '✓', error: '✗', denied: '⊘' }
@@ -195,8 +198,9 @@ export const register: Register = (on, options) => {
       summary: summarize(args),
       input: clip(toText(args), 3000),
       status: 'running',
+      ...(e.agentId ? { agentId: e.agentId } : {}),
     }
-    if (isOn) await update($, calls, list => [...list, call].slice(-200)).catch(() => undefined)
+    if (isOn) await update($, calls, list => [...list, call].slice(-300)).catch(() => undefined)
 
     const ran = await next(e)
 
@@ -254,56 +258,17 @@ export const register: Register = (on, options) => {
     const openId = await read($, expandedId)
     const isBgOpen = await read($, isTasksOpen)
     const own = await read($, tasks)
-    const bg = sortTasks([...own, ...(await agentTasks($))])
+    const isAgOpen = await read($, isAgentsOpen)
+    const bg = sortTasks(own)
+    const agents = sortTasks(await agentTasks($))
     const bgRunning = bg.filter(task => task.status === 'running').length
-    const running = list.filter(c => c.status === 'running').length
+    const agRunning = agents.filter(task => task.status === 'running').length
+    const mainCalls = list.filter(c => !c.agentId)
+    const running = mainCalls.filter(c => c.status === 'running').length
     const now = Date.now()
     const room = Math.max(1, Math.floor(((e.viewport?.rows ?? 24) - 10) / 4))
 
-    return (
-      <Box flexDirection="column" gap={1}>
-        <Box flexDirection="column" borderStyle="round" borderColor="claude" paddingX={1}>
-          {v ? (
-            <Box flexDirection="column">
-              <Text bold color="claude">
-                🖥 {v.hostname}
-              </Text>
-              <Text dimColor>{[v.user, v.system].filter(Boolean).join(' · ')}</Text>
-            </Box>
-          ) : (
-            <Text dimColor>{t.readingHost}</Text>
-          )}
-        </Box>
-
-        {/* Background tasks */}
-        <Box flexDirection="column" gap={1}>
-          <Box flexDirection="row" gap={1}>
-            <Button key="toggle-bg" plain onPress={() => update($, isTasksOpen, was => !was)}>
-              <Text bold>
-                {isBgOpen ? '▾' : '▸'} {t.background}
-              </Text>
-              <Text dimColor> · {bg.length}</Text>
-              {bgRunning > 0 ? <Text color="warning"> · {t.bgRunning(bgRunning)}</Text> : null}
-            </Button>
-            {own.some(task => task.status !== 'running') ? (
-              <Button
-                key="clear-bg"
-                variant="secondary"
-                onPress={() => update($, tasks, ts => ts.filter(task => task.status === 'running'))}
-              >
-                {t.clearFinished}
-              </Button>
-            ) : null}
-          </Box>
-
-          {isBgOpen ? (
-            <Box flexDirection="column" gap={1}>
-              {bg.length === 0 ? (
-                <Text dimColor italic>
-                  {t.noBackground}
-                </Text>
-              ) : null}
-              {bg.slice(0, 20).map(task => {
+    const taskCard = (task: BgTask, inner?: RenderChildren) => {
                 const key = `bg-${task.id}`
                 const end = task.endedAt ?? (task.status === 'running' ? now : task.startedAt)
                 const elapsed = end - task.startedAt
@@ -383,45 +348,11 @@ export const register: Register = (on, options) => {
                         ) : null}
                       </Box>
                     ) : null}
+                    {inner ?? null}
                   </Box>
                 )
-              })}
-            </Box>
-          ) : null}
-        </Box>
-
-        {/* Tool calls */}
-        <Box flexDirection="column" gap={1}>
-          <Box flexDirection="row" gap={1}>
-            <Button key="toggle-log" plain onPress={() => update($, isLogOpen, was => !was)}>
-              <Text bold>
-                {isOpen ? '▾' : '▸'} {t.calls}
-              </Text>
-              <Text dimColor> · {list.length}</Text>
-            </Button>
-            <Button
-              key="toggle-listen"
-              variant={isOn ? 'primary' : 'secondary'}
-              onPress={() => update($, isListening, was => !was)}
-            >
-              {isOn ? (running > 0 ? t.callsRunning(running) : t.listening) : t.paused}
-            </Button>
-            <Button key="clear-log" variant="secondary" onPress={() => update($, calls, () => [])}>
-              {t.clear}
-            </Button>
-          </Box>
-
-          {isOpen ? (
-            <Box flexDirection="column" gap={1}>
-              {list.length === 0 ? (
-                <Text dimColor italic>
-                  {isOn ? t.waiting : t.pausedNote}
-                </Text>
-              ) : null}
-              {list
-                .slice(-room)
-                .reverse()
-                .map(c => (
+    }
+    const callCard = (c: Call) => (
                   <Box
                     key={c.id}
                     flexDirection="column"
@@ -460,7 +391,129 @@ export const register: Register = (on, options) => {
                       </Box>
                     ) : null}
                   </Box>
-                ))}
+    )
+    const agentInner = (task: BgTask) => {
+      if (openId !== `bg-${task.id}`) return null
+      const mine = list.filter(c => c.agentId === task.id)
+      return (
+        <Box flexDirection="column" marginTop={1} gap={1}>
+          <Text bold color="subtle">
+            {t.agentCalls(mine.length)}
+          </Text>
+          {mine.length === 0 ? (
+            <Text dimColor italic>
+              {t.noAgentCalls}
+            </Text>
+          ) : null}
+          {mine
+            .slice(-8)
+            .reverse()
+            .map(c => callCard(c))}
+        </Box>
+      )
+    }
+
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="column" borderStyle="round" borderColor="claude" paddingX={1}>
+          {v ? (
+            <Box flexDirection="column">
+              <Text bold color="claude">
+                🖥 {v.hostname}
+              </Text>
+              <Text dimColor>{[v.user, v.system].filter(Boolean).join(' · ')}</Text>
+            </Box>
+          ) : (
+            <Text dimColor>{t.readingHost}</Text>
+          )}
+        </Box>
+
+        {/* Subagents */}
+        <Box flexDirection="column" gap={1}>
+          <Button key="toggle-agents" plain onPress={() => update($, isAgentsOpen, was => !was)}>
+            <Text bold>
+              {isAgOpen ? '▾' : '▸'} {t.agents}
+            </Text>
+            <Text dimColor> · {agents.length}</Text>
+            {agRunning > 0 ? <Text color="warning"> · {t.bgRunning(agRunning)}</Text> : null}
+          </Button>
+          {isAgOpen ? (
+            <Box flexDirection="column" gap={1}>
+              {agents.length === 0 ? (
+                <Text dimColor italic>
+                  {t.noAgents}
+                </Text>
+              ) : null}
+              {agents.slice(0, 20).map(task => taskCard(task, agentInner(task)))}
+            </Box>
+          ) : null}
+        </Box>
+
+        {/* Background tasks */}
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row" gap={1}>
+            <Button key="toggle-bg" plain onPress={() => update($, isTasksOpen, was => !was)}>
+              <Text bold>
+                {isBgOpen ? '▾' : '▸'} {t.background}
+              </Text>
+              <Text dimColor> · {bg.length}</Text>
+              {bgRunning > 0 ? <Text color="warning"> · {t.bgRunning(bgRunning)}</Text> : null}
+            </Button>
+            {own.some(task => task.status !== 'running') ? (
+              <Button
+                key="clear-bg"
+                variant="secondary"
+                onPress={() => update($, tasks, ts => ts.filter(task => task.status === 'running'))}
+              >
+                {t.clearFinished}
+              </Button>
+            ) : null}
+          </Box>
+
+          {isBgOpen ? (
+            <Box flexDirection="column" gap={1}>
+              {bg.length === 0 ? (
+                <Text dimColor italic>
+                  {t.noBackground}
+                </Text>
+              ) : null}
+              {bg.slice(0, 20).map(task => taskCard(task))}
+            </Box>
+          ) : null}
+        </Box>
+
+        {/* Tool calls */}
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row" gap={1}>
+            <Button key="toggle-log" plain onPress={() => update($, isLogOpen, was => !was)}>
+              <Text bold>
+                {isOpen ? '▾' : '▸'} {t.calls}
+              </Text>
+              <Text dimColor> · {mainCalls.length}</Text>
+            </Button>
+            <Button
+              key="toggle-listen"
+              variant={isOn ? 'primary' : 'secondary'}
+              onPress={() => update($, isListening, was => !was)}
+            >
+              {isOn ? (running > 0 ? t.callsRunning(running) : t.listening) : t.paused}
+            </Button>
+            <Button key="clear-log" variant="secondary" onPress={() => update($, calls, () => [])}>
+              {t.clear}
+            </Button>
+          </Box>
+
+          {isOpen ? (
+            <Box flexDirection="column" gap={1}>
+              {mainCalls.length === 0 ? (
+                <Text dimColor italic>
+                  {isOn ? t.waiting : t.pausedNote}
+                </Text>
+              ) : null}
+              {mainCalls
+                .slice(-room)
+                .reverse()
+                .map(c => callCard(c))}
             </Box>
           ) : null}
         </Box>

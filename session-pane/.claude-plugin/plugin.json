@@ -1,6 +1,6 @@
 {
   "name": "session-pane",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A side pane with the machine the session runs on, its background tasks and a log of tool calls",
   "userConfig": {
     "language": {

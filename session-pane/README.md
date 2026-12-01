@@ -6,8 +6,10 @@ sections, each drawn as cards:
 - **The machine.** The hostname, user and system of the machine the session
   runs on, also shown as `🖥 <hostname>` in the status line. Useful when you
   work over SSH or in several places at once.
-- **Background tasks.** Shells started with `run_in_background`, monitors,
-  workflows and subagents, each with its status, elapsed time and what it is
+- **Subagents.** Their own collapsible section. Each card shows the
+  subagent's type, model and tokens; press it to see the tool calls it made.
+- **Background tasks.** Shells started with `run_in_background`, monitors and
+  workflows, each with its status, elapsed time and what it is
   doing. The card's border shows the status: amber running, green done, red
   failed, grey stopped. Press a card for its id, times, full command and the
   summary its end notification brought. A running task's card has a
