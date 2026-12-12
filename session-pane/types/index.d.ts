@@ -27,6 +27,21 @@ export type BgTask = {
   note?: string
 }
 
+/** Where a tool stands for the model: in the prompt, behind ToolSearch, or an MCP server's. */
+export type ToolGroup = 'builtin' | 'deferred' | 'mcp'
+export type ToolRow = {
+  name: string
+  description: string
+  group: ToolGroup
+  /** The MCP server, on an `mcp` row. */
+  server?: string
+  /** Whether its schema is in the window now; absent where the breakdown says nothing. */
+  isLoaded?: boolean
+  /** Its schema's estimated tokens, where the breakdown counts them. */
+  tokens?: number
+}
+export type ToolSnapshot = { at: number; rows: ToolRow[] }
+
 declare module 'claude-code' {
   interface PluginState {
     'session-pane': {
@@ -38,6 +53,9 @@ declare module 'claude-code' {
       tasks: Shaped<BgTask[]>
       isTasksOpen: Shaped<boolean>
       isAgentsOpen: Shaped<boolean>
+      toolSet: Shaped<ToolSnapshot | null>
+      isToolsOpen: Shaped<boolean>
+      openToolGroups: Shaped<string[]>
     }
   }
 }

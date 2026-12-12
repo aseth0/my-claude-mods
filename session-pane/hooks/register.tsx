@@ -1,21 +1,25 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentInfo, EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { BgKind, BgStatus, BgTask, Call, CallStatus, HostInfo } from '../types'
+import type { BgKind, BgStatus, BgTask, Call, CallStatus, HostInfo, ToolRow, ToolSnapshot } from '../types'
 import {
   applyNotifications,
   argsOf,
   clip,
   clockTime,
   duration,
+  groupTools,
   langOf,
   launchedTask,
   oneLine,
   parseNotifications,
+  shortToolName,
   sortTasks,
   str,
   STRINGS,
   summarize,
+  tokensLabel,
+  toolRows,
   toText,
 } from './logic'
 
@@ -59,6 +63,16 @@ const isTasksOpen = atom({ plugin: 'session-pane', key: 'isTasksOpen' } as const
 })
 const isAgentsOpen = atom({ plugin: 'session-pane', key: 'isAgentsOpen' } as const, true, {
   shape: 'agents-open-1',
+})
+
+const toolSet = atom({ plugin: 'session-pane', key: 'toolSet' } as const, null as ToolSnapshot | null, {
+  shape: 'tool-set-1',
+})
+const isToolsOpen = atom({ plugin: 'session-pane', key: 'isToolsOpen' } as const, false, {
+  shape: 'tools-open-1',
+})
+const openToolGroups = atom({ plugin: 'session-pane', key: 'openToolGroups' } as const, [] as string[], {
+  shape: 'tool-groups-1',
 })
 
 const MARK: Record<CallStatus, string> = { running: '…', ok: '✓', error: '✗', denied: '⊘' }
@@ -158,6 +172,20 @@ async function stopTask(
   $.ui.invalidate('ui.render')
 }
 
+/**
+ * Reads the tools the model has now, and from /context's locally estimated
+ * breakdown which are deferred, loaded and how heavy. The list alone is kept
+ * when the breakdown cannot be read.
+ */
+async function loadTools($: EngineInterface): Promise<void> {
+  const list = await $.tool.list()
+  const breakdown = await $.session
+    .usage({ breakdown: 'summary' })
+    .then(u => u.context.breakdown, () => undefined)
+  const rows: ToolRow[] = toolRows(list, breakdown)
+  await update($, toolSet, () => ({ at: Date.now(), rows }))
+}
+
 /** Redraws while a task runs, so its elapsed time moves. */
 async function refreshIfBusy($: EngineInterface): Promise<void> {
   if (await isSwitchedOff($)) return
@@ -174,6 +202,7 @@ export const register: Register = (on, options) => {
     if (!(await isSwitchedOff($))) {
       await loadHost($, t.unknownHost)
       void $.ui.open({ id: PANE, title: t.title })
+      void loadTools($).catch(() => undefined)
     }
     $.clock.every(2000, () => {
       void refreshIfBusy($).catch(() => undefined)
@@ -234,6 +263,16 @@ export const register: Register = (on, options) => {
     return ran
   })
 
+  // The tool pool moves when a server joins or a deferred tool loads: re-read it
+  // after each main turn, only while the section is open.
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    if (!e.agentId && !(await isSwitchedOff($)) && (await read($, isToolsOpen).catch(() => false))) {
+      void loadTools($).catch(() => undefined)
+    }
+    return done
+  })
+
   // A background task's end reaches the session as a notification prompt.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'task-notification' && !(await isSwitchedOff($))) {
@@ -259,6 +298,9 @@ export const register: Register = (on, options) => {
     const isBgOpen = await read($, isTasksOpen)
     const own = await read($, tasks)
     const isAgOpen = await read($, isAgentsOpen)
+    const snap = await read($, toolSet)
+    const isTlOpen = await read($, isToolsOpen)
+    const openGroups = await read($, openToolGroups)
     const bg = sortTasks(own)
     const agents = sortTasks(await agentTasks($))
     const bgRunning = bg.filter(task => task.status === 'running').length
@@ -413,6 +455,37 @@ export const register: Register = (on, options) => {
       )
     }
 
+    const toolRowView = (row: ToolRow) => {
+      const key = `tool-${row.name}`
+      const isIn = row.isLoaded !== false
+      return (
+        <Box key={key} flexDirection="column">
+          <Button key={`row-${key}`} plain onPress={() => update($, expandedId, cur => (cur === key ? '' : key))}>
+            <Text color={isIn ? 'success' : 'subtle'}>{isIn ? '●' : '○'} </Text>
+            <Text bold={isIn}>{shortToolName(row)}</Text>
+            <Text dimColor>
+              {row.tokens ? `  ${tokensLabel(row.tokens)}` : ''} {openId === key ? '▾' : '▸'}
+            </Text>
+          </Button>
+          {openId === key ? (
+            <Box flexDirection="column" marginLeft={2} marginBottom={1}>
+              {row.group === 'mcp' ? <Text dimColor>{row.name}</Text> : null}
+              <Text bold color="subtle">
+                {t.description}
+              </Text>
+              <Text>{row.description || t.noDescription}</Text>
+            </Box>
+          ) : null}
+        </Box>
+      )
+    }
+    const toolGroups = snap ? groupTools(snap.rows) : []
+    const countOf = (g: ToolRow['group']) => (snap ? snap.rows.filter(r => r.group === g).length : 0)
+    const refreshTools = () =>
+      loadTools($).catch(err => {
+        $.ui.toast(`${t.noTools} ${err instanceof Error ? err.message : String(err)}`)
+      })
+
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column" borderStyle="round" borderColor="claude" paddingX={1}>
@@ -478,6 +551,83 @@ export const register: Register = (on, options) => {
                 </Text>
               ) : null}
               {bg.slice(0, 20).map(task => taskCard(task))}
+            </Box>
+          ) : null}
+        </Box>
+
+        {/* Tools the model has */}
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row" gap={1}>
+            <Button
+              key="toggle-tools"
+              plain
+              onPress={async () => {
+                const willOpen = !(await read($, isToolsOpen))
+                await update($, isToolsOpen, () => willOpen)
+                if (willOpen) await refreshTools()
+              }}
+            >
+              <Text bold>
+                {isTlOpen ? '▾' : '▸'} {t.tools}
+              </Text>
+              <Text dimColor> · {snap ? snap.rows.length : '…'}</Text>
+            </Button>
+            {isTlOpen ? (
+              <Button key="refresh-tools" variant="secondary" onPress={refreshTools}>
+                {t.refresh}
+              </Button>
+            ) : null}
+          </Box>
+
+          {isTlOpen ? (
+            <Box flexDirection="column">
+              {!snap ? (
+                <Text dimColor italic>
+                  {t.readingTools}
+                </Text>
+              ) : (
+                <Box flexDirection="column">
+                  <Text dimColor>
+                    {t.toolCounts(countOf('builtin'), countOf('deferred'), countOf('mcp'))} ·{' '}
+                    {t.toolsAt(clockTime(snap.at))}
+                  </Text>
+                  <Text dimColor>{t.toolLegend}</Text>
+                </Box>
+              )}
+              {toolGroups.map(g => {
+                const isGOpen = openGroups.includes(g.key)
+                const loaded = g.rows.filter(r => r.isLoaded === true).length
+                const label = g.group === 'mcp' ? `${t.group.mcp} · ${g.server}` : t.group[g.group]
+                return (
+                  <Box key={`group-${g.key}`} flexDirection="column" marginTop={1}>
+                    <Button
+                      key={`toggle-group-${g.key}`}
+                      plain
+                      onPress={() =>
+                        update($, openToolGroups, cur =>
+                          cur.includes(g.key) ? cur.filter(k => k !== g.key) : [...cur, g.key],
+                        )
+                      }
+                    >
+                      <Text bold color="subtle">
+                        {isGOpen ? '▾' : '▸'} {label}
+                      </Text>
+                      <Text dimColor>
+                        {' '}
+                        · {g.rows.length}
+                        {g.group !== 'builtin' && g.rows.some(r => r.isLoaded !== undefined)
+                          ? ` · ${t.loadedCount(loaded)}`
+                          : ''}
+                      </Text>
+                    </Button>
+                    {isGOpen ? (
+                      <Box flexDirection="column" marginLeft={2}>
+                        {g.rows.map(row => toolRowView(row))}
+                      </Box>
+                    ) : null}
+                  </Box>
+                )
+              })}
             </Box>
           ) : null}
         </Box>

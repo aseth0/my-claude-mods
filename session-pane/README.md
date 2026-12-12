@@ -1,7 +1,7 @@
 # session-pane
 
-A Claude Code mod that adds a **Session** pane beside the chat with three
-sections, each drawn as cards:
+A Claude Code mod that adds a **Session** pane beside the chat with these
+sections:
 
 - **The machine.** The hostname, user and system of the machine the session
   runs on, also shown as `🖥 <hostname>` in the status line. Useful when you
@@ -18,6 +18,13 @@ sections, each drawn as cards:
   a one-line summary (the command, file, pattern or URL). Press a call to see
   its full input and an excerpt of its result. **● listening** pauses and
   resumes the log, and **Clear** empties it.
+- **Tools.** The tools Claude has in the session, folded by default. They are
+  grouped as built-in tools, deferred built-in tools (loaded on demand through
+  ToolSearch) and one group per MCP server. Each row shows whether its schema
+  is in the context now (● in the prompt, ○ deferred) and its estimated
+  tokens. Press a tool for its description. The list is read when the session
+  starts, when you open the section, after each turn while it is open, and
+  when you press **⟳ Refresh**.
 
 The pane opens when the session starts. `/session-pane` opens it again and
 refreshes the machine's details.
@@ -79,6 +86,9 @@ Set it in `/config`, or in `~/.claude/settings.json`:
   which come from Claude Code's own list.
 - A command you send to the background with Ctrl+B while it runs is not listed:
   only calls that start in the background are.
+- **Tools** lists the main conversation's tools. A subagent can have fewer,
+  depending on its type, and another mod can hide a tool from one
+  conversation only. Token counts are local estimates, as in `/context`.
 - The log and the task list live in the session's memory. Nothing is written to
   disk and nothing leaves your machine.
 
@@ -101,7 +111,8 @@ declarations and `tsconfig.json`) the first time it loads the mod, so it is not
 in the repository. Until then, your editor will not find the `claude-code` types.
 
 - `hooks/logic.ts` holds the pure parts: the strings in each language, call
-  summaries, and reading which task a call started or a notification ended.
+  summaries, reading which task a call started or a notification ended, and
+  grouping the tool list.
 - `hooks/register.tsx` records the calls and tasks and draws the pane.
 
 ## Changes

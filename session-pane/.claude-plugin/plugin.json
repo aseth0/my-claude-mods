@@ -1,7 +1,7 @@
 {
   "name": "session-pane",
-  "version": "0.3.0",
-  "description": "A side pane with the machine the session runs on, its background tasks and a log of tool calls",
+  "version": "0.4.0",
+  "description": "A side pane with the machine the session runs on, its background tasks, a log of tool calls and the tools Claude has",
   "userConfig": {
     "language": {
       "type": "string",

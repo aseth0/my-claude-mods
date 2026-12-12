@@ -5,11 +5,15 @@ import {
   argsOf,
   bgStatusOf,
   duration,
+  groupTools,
   langOf,
   launchedTask,
   parseNotifications,
+  shortToolName,
   sortTasks,
   summarize,
+  tokensLabel,
+  toolRows,
 } from './logic'
 import type { BgTask } from '../types'
 
@@ -85,5 +89,60 @@ describe('logic', () => {
     expect(langOf('fr')).toBe('en')
     const sorted = sortTasks([task('old', 'completed', 1), task('run', 'running', 0), task('new', 'completed', 5)])
     expect(sorted.map(one => one.id)).toEqual(['run', 'new', 'old'])
+  })
+
+  test('sorts tools into built-in, deferred and one group per MCP server', async () => {
+    const rows = toolRows(
+      [
+        { name: 'Read', description: ' Reads a file ', mcp: false },
+        { name: 'Bash', description: 'Runs a command', mcp: false },
+        { name: 'WebSearch', description: 'Searches', mcp: false },
+        { name: 'mcp__todo__add-tasks', description: 'Adds tasks', mcp: true },
+        { name: 'mcp__docs__read', description: 'Reads a doc', mcp: true },
+        { name: 'mcp__todo__find-tasks', description: '', mcp: true },
+      ],
+      {
+        systemTools: [{ name: 'Bash', tokens: 2500 }],
+        deferredBuiltinTools: [{ name: 'WebSearch', tokens: 300, isLoaded: false }],
+        mcpTools: [{ name: 'mcp__todo__add-tasks', serverName: 'Tasks', tokens: 400, isLoaded: true }],
+      },
+    )
+    expect(rows[0]).toEqual({ name: 'Read', description: 'Reads a file', group: 'builtin', isLoaded: true })
+    expect(rows[1]?.tokens).toBe(2500)
+    expect(rows[2]).toEqual({
+      name: 'WebSearch',
+      description: 'Searches',
+      group: 'deferred',
+      isLoaded: false,
+      tokens: 300,
+    })
+    expect(rows[3]?.server).toBe('Tasks')
+    expect(rows[5]?.server).toBe('todo')
+    expect(rows[5]?.isLoaded).toBe(undefined)
+
+    const groups = groupTools(rows)
+    expect(groups.map(g => [g.key, g.rows.map(r => r.name)])).toEqual([
+      ['builtin', ['Bash', 'Read']],
+      ['deferred', ['WebSearch']],
+      ['mcp:docs', ['mcp__docs__read']],
+      ['mcp:Tasks', ['mcp__todo__add-tasks']],
+      ['mcp:todo', ['mcp__todo__find-tasks']],
+    ])
+    expect(shortToolName(rows[3]!)).toBe('add-tasks')
+    expect(shortToolName(rows[0]!)).toBe('Read')
+    expect(tokensLabel(400)).toBe('400 tok')
+    expect(tokensLabel(2500)).toBe('2.5k tok')
+    expect(tokensLabel(undefined)).toBe('')
+  })
+
+  test('without a breakdown every non-MCP tool counts as built-in', async () => {
+    const rows = toolRows([
+      { name: 'Edit', description: 'Edits', mcp: false },
+      { name: 'mcp__x__y', description: 'Y', mcp: false },
+    ])
+    expect(rows.map(r => [r.group, r.server])).toEqual([
+      ['builtin', undefined],
+      ['mcp', 'x'],
+    ])
   })
 })

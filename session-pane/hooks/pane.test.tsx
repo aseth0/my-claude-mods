@@ -94,3 +94,50 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 }
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: the tools section lists the model's tools by group`, async ($, on) => {
+    mock.clock(on)
+    on('tool.list', () => ({
+      value: [
+        { name: 'Bash', description: 'Runs a shell command', mcp: false },
+        { name: 'WebSearch', description: 'Searches the web', mcp: false },
+        { name: 'mcp__todo__add-tasks', description: 'Adds tasks', mcp: true },
+      ],
+    }) as never)
+    on('session.usage', () => ({
+      value: {
+        startedAt: 0,
+        context: {
+          window: 200000,
+          breakdown: {
+            deferredBuiltinTools: [{ name: 'WebSearch', tokens: 300, isLoaded: false }],
+            mcpTools: [{ name: 'mcp__todo__add-tasks', serverName: 'Tasks', tokens: 400, isLoaded: true }],
+          },
+        },
+        rateLimits: [],
+      },
+    }) as never)
+    const ui = await $.ui.mount({ ...pane(surface), plugin: 'session-pane' } as never)
+    await ui.press({ key: 'toggle-tools' })
+    expect(await ui.find({ type: 'Text', text: /1 built-in · 1 deferred · 1 MCP/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /MCP · Tasks/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Bash$/ })).toBeUndefined()
+    await ui.press({ key: 'toggle-group-builtin' })
+    expect(await ui.find({ type: 'Text', text: /^Bash$/ })).toBeDefined()
+    await ui.press({ key: 'row-tool-Bash' })
+    expect(await ui.find({ type: 'Text', text: /Runs a shell command/ })).toBeDefined()
+    await ui.press({ key: 'toggle-group-mcp:Tasks' })
+    expect(await ui.find({ type: 'Text', text: /^add-tasks$/ })).toBeDefined()
+    await ui.unmount()
+  })
+}
+
+test('the tools section speaks Spanish', { options: { language: 'es' } }, async ($, on) => {
+  on('tool.list', () => ({ value: [{ name: 'Read', description: 'Reads', mcp: false }] }) as never)
+  const ui = await $.ui.mount({ ...pane('desktop'), plugin: 'session-pane' } as never)
+  await ui.press({ key: 'toggle-tools' })
+  expect(await ui.find({ type: 'Text', text: /1 integradas · 0 diferidas · 0 MCP/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Integradas/ })).toBeDefined()
+  await ui.unmount()
+})

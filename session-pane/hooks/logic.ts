@@ -1,5 +1,5 @@
 // Pure helpers: no `$`, so they can be tested on their own.
-import type { BgStatus, BgTask } from '../types'
+import type { BgStatus, BgTask, ToolGroup, ToolRow } from '../types'
 
 export type Lang = 'en' | 'es'
 
@@ -40,6 +40,17 @@ export const STRINGS = {
     noAgentCalls: 'No tool calls recorded yet.',
     stopConsent: (title: string) => `The user pressed "Stop" on the background task "${title}" in the session pane`,
     stopFailed: (why: string) => `Could not stop the task: ${why}`,
+    tools: 'Tools',
+    refresh: '⟳ Refresh',
+    readingTools: 'Reading the tools…',
+    noTools: 'Could not read the tool list.',
+    toolCounts: (b: number, d: number, m: number) => `${b} built-in · ${d} deferred · ${m} MCP`,
+    toolsAt: (time: string) => `read at ${time}`,
+    toolLegend: '● in the prompt · ○ deferred, loaded through ToolSearch',
+    group: { builtin: 'Built-in', deferred: 'Built-in, deferred', mcp: 'MCP' },
+    loadedCount: (n: number) => `${n} loaded`,
+    description: 'DESCRIPTION',
+    noDescription: '(no description)',
   },
   es: {
     title: 'Sesión',
@@ -77,6 +88,17 @@ export const STRINGS = {
     noAgentCalls: 'Aún no hay llamadas registradas.',
     stopConsent: (title: string) => `The user pressed "Stop" on the background task "${title}" in the session pane`,
     stopFailed: (why: string) => `No se pudo parar la tarea: ${why}`,
+    tools: 'Tools',
+    refresh: '⟳ Actualizar',
+    readingTools: 'Leyendo las tools…',
+    noTools: 'No se pudo leer la lista de tools.',
+    toolCounts: (b: number, d: number, m: number) => `${b} integradas · ${d} diferidas · ${m} MCP`,
+    toolsAt: (time: string) => `leídas a las ${time}`,
+    toolLegend: '● en el prompt · ○ diferida, se carga con ToolSearch',
+    group: { builtin: 'Integradas', deferred: 'Integradas diferidas', mcp: 'MCP' },
+    loadedCount: (n: number) => `${n} cargadas`,
+    description: 'DESCRIPCIÓN',
+    noDescription: '(sin descripción)',
   },
 } as const
 
@@ -244,4 +266,84 @@ export function sortTasks(list: BgTask[]): BgTask[] {
     const rb = b.status === 'running' ? 1 : 0
     return rb - ra || b.startedAt - a.startedAt
   })
+}
+
+/** A tool as `$.tool.list()` lists it. */
+export type ListedTool = { name: string; description: string; mcp: boolean }
+/** The parts of `/context`'s breakdown that say where each tool stands. */
+export type ToolBreakdown = {
+  systemTools?: readonly { name: string; tokens: number }[]
+  deferredBuiltinTools?: readonly { name: string; tokens: number; isLoaded: boolean }[]
+  mcpTools?: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean }[]
+}
+
+/** The server part of an `mcp__<server>__<tool>` name. */
+export function mcpServerOf(name: string): string {
+  const m = /^mcp__(.+?)__/.exec(name)
+  return m?.[1] ?? ''
+}
+
+/** Each listed tool with where it stands, read from the context breakdown when there is one. */
+export function toolRows(list: readonly ListedTool[], b?: ToolBreakdown): ToolRow[] {
+  const sys = new Map((b?.systemTools ?? []).map(x => [x.name, x]))
+  const def = new Map((b?.deferredBuiltinTools ?? []).map(x => [x.name, x]))
+  const mcp = new Map((b?.mcpTools ?? []).map(x => [x.name, x]))
+  return list.map(tool => {
+    const description = clip(tool.description.trim(), 1500)
+    const m = mcp.get(tool.name)
+    if (tool.mcp || m || tool.name.startsWith('mcp__')) {
+      return {
+        name: tool.name,
+        description,
+        group: 'mcp' as const,
+        server: m?.serverName || mcpServerOf(tool.name) || '?',
+        ...(m ? { isLoaded: m.isLoaded, tokens: m.tokens } : {}),
+      }
+    }
+    const d = def.get(tool.name)
+    if (d) {
+      return { name: tool.name, description, group: 'deferred' as const, isLoaded: d.isLoaded, tokens: d.tokens }
+    }
+    const s = sys.get(tool.name)
+    return {
+      name: tool.name,
+      description,
+      group: 'builtin' as const,
+      isLoaded: true,
+      ...(s ? { tokens: s.tokens } : {}),
+    }
+  })
+}
+
+export type ToolGroupView = { key: string; group: ToolGroup; server?: string; rows: ToolRow[] }
+
+/** Built-in tools, then deferred ones, then one group per MCP server; each sorted by name. */
+export function groupTools(rows: readonly ToolRow[]): ToolGroupView[] {
+  const byName = (a: ToolRow, b: ToolRow) => a.name.localeCompare(b.name)
+  const out: ToolGroupView[] = []
+  for (const group of ['builtin', 'deferred'] as const) {
+    const these = rows.filter(r => r.group === group).sort(byName)
+    if (these.length) out.push({ key: group, group, rows: these })
+  }
+  const servers = [...new Set(rows.filter(r => r.group === 'mcp').map(r => r.server ?? '?'))].sort(
+    (a, b) => a.localeCompare(b),
+  )
+  for (const server of servers) {
+    const these = rows.filter(r => r.group === 'mcp' && (r.server ?? '?') === server).sort(byName)
+    out.push({ key: `mcp:${server}`, group: 'mcp', server, rows: these })
+  }
+  return out
+}
+
+/** A tool's name as a row shows it: an MCP tool without its `mcp__<server>__` prefix. */
+export function shortToolName(row: ToolRow): string {
+  if (row.group !== 'mcp') return row.name
+  const m = /^mcp__.+?__(.+)$/.exec(row.name)
+  return m?.[1] ?? row.name
+}
+
+/** A token count as `1.2k`. */
+export function tokensLabel(n?: number): string {
+  if (!n) return ''
+  return n < 1000 ? `${n} tok` : `${Math.round(n / 100) / 10}k tok`
 }

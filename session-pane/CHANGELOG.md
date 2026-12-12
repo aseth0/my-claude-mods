@@ -6,6 +6,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+### Added
+
+- A **Tools** section, folded by default, that lists the tools Claude has in
+  the session: built-in, deferred built-in (loaded through ToolSearch) and one
+  group per MCP server. Each row marks whether the tool is in the context now
+  and its estimated tokens; pressing it shows the description. The list is
+  read again after each turn while the section is open, and with
+  **⟳ Refresh**.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
